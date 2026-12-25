@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warcaby-analyzer"
+version = "0.1.0"
+description = "Automatyczna analiza strategii i błędów graczy w warcaby na podstawie nagrania z kamery"
+requires-python = ">=3.10"
+dependencies = ["numpy", "opencv-python", "pyyaml", "matplotlib", "pandas"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

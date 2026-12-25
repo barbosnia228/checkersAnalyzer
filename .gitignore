@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Дані й моделі НЕ коммітимо (великі + права на відео)
+data/raw_videos/*
+data/frames/*
+data/calibration/*.npz
+models/*
+outputs/*
+!data/**/.gitkeep
+!models/.gitkeep
+!outputs/.gitkeep
+*.mp4
+*.mov
+*.avi
+*.pt
+*.onnx

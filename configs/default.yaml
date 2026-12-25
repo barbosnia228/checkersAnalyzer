@@ -1,0 +1,25 @@
+# Параметри пайплайну. Кожен модуль читає свою секцію.
+
+video:
+  frame_step: 5            # брати кожен N-й кадр (A)
+
+board:                     # модуль A
+  warped_size: 800         # сторона вигляду зверху, px (ділиться на 8)
+  corners_mode: manual     # manual | auto
+  corners_file: null       # JSON з 4 кутами для manual (інакше picker)
+  rotate_180: false        # true, якщо білі зверху на кадрі (див. docs/TASKS_A.md, A7)
+  color_calibration: true  # калібрування кольору/світла за першим кадром (початкова позиція); див. REPORT_OUTLINE
+  calibration_file: null   # camera.npz лише для ВЛАСНОЇ камери (внутрішнє калібрування); для чужих відео -- null
+
+detection:                 # модуль B
+  backend: yolo            # yolo | classic
+  weights: models/best.pt
+  conf_threshold: 0.4
+
+game:                      # модуль C
+  stable_frames: 3         # скільки кадрів поспіль стан має бути однаковим
+  min_confidence: 0.5
+
+analysis:                  # модуль D
+  engine_depth: 6
+  opening_moves: 6         # скільки перших ходів вважати дебютом
