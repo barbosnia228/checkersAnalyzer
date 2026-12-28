@@ -42,3 +42,52 @@ def test_prf_perfect_and_imperfect():
     wrong[0][0] = "."
     res = per_class_prf([g], [wrong])
     assert res["board_exact"] == 0.0 and res["w"]["recall"] < 1.0
+
+
+# ------------------------------------------------------------------ A12: датасет
+def test_split_by_game_no_leak_and_overrides():
+    from warcaby.dataset import check_no_leak, split_games
+
+    games = [f"g{i}" for i in range(10)]
+    s = split_games(games, seed=1, overrides={"test": ["g3"]})
+    check_no_leak(s)
+    assert sorted(sum(s.values(), [])) == games and "g3" in s["test"] and s["val"] and s["test"]
+    assert s == split_games(games, seed=1, overrides={"test": ["g3"]})      # детермінізм
+
+
+def test_leak_detected():
+    import pytest
+    from warcaby.dataset import check_no_leak
+
+    with pytest.raises(ValueError):
+        check_no_leak({"train": ["a"], "val": ["a"], "test": []})
+
+
+def test_validate_label_file(tmp_path):
+    from warcaby.dataset import game_of, validate_label_file
+
+    ok = tmp_path / "a.txt"
+    ok.write_text("0 0.5 0.5 0.1 0.2\n3 0.1 0.1 0.05 0.05\n")
+    bad = tmp_path / "b.txt"
+    bad.write_text("7 0.5 0.5 0.1 0.2\n0 1.5 0.5 0.1 0.2\n0 0.5\n")
+    assert validate_label_file(ok) == [] and len(validate_label_file(bad)) == 3
+    assert game_of("my_game_01_000120.jpg") == "my_game_01"
+
+
+def test_build_yolo_dataset(tmp_path):
+    import cv2
+    import numpy as np
+    from warcaby.dataset import build_yolo_dataset
+
+    fr, an = tmp_path / "frames", tmp_path / "ann"
+    for g in ("g1", "g2", "g3"):
+        (fr / g).mkdir(parents=True)
+        (an / g).mkdir(parents=True)
+        for k in range(2):
+            cv2.imwrite(str(fr / g / f"{g}_{k:06d}.jpg"), np.zeros((20, 20, 3), np.uint8))
+            (an / g / f"{g}_{k:06d}.txt").write_text("1 0.5 0.5 0.2 0.2\n")
+    split = {"train": ["g1"], "val": ["g2"], "test": ["g3"]}
+    st = build_yolo_dataset(split, str(fr), str(an), str(tmp_path / "yolo"))
+    assert st["train"]["frames"] == 2 and st["test"]["instances"][1] == 2
+    assert (tmp_path / "yolo" / "dataset.yaml").exists()
+    assert len(list((tmp_path / "yolo" / "val" / "labels").glob("*.txt"))) == 2

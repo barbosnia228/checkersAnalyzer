@@ -14,7 +14,7 @@ import numpy as np
 
 from ..types import is_dark
 from .homography import compute_homography, warp_board
-from .segmentation import cell_image
+from .segmentation import cell_bounds
 
 
 def _mean_gray(img: np.ndarray) -> float:
@@ -22,17 +22,28 @@ def _mean_gray(img: np.ndarray) -> float:
     return float(g.mean())
 
 
+def _corner_luma(warped: np.ndarray, r: int, c: int) -> float:
+    """Яскравість «чистого» кольору клітинки: медіана по 4 малих ділянках біля КУТІВ клітинки (фігури там не стоять)."""
+    size = warped.shape[0]
+    x1, y1, x2, y2 = cell_bounds(r, c, size)
+    cs = x2 - x1
+    pad, ln = int(0.08 * cs), max(2, int(0.14 * cs))
+    vals = []
+    for (px, py) in ((x1 + pad, y1 + pad), (x2 - pad - ln, y1 + pad), (x1 + pad, y2 - pad - ln), (x2 - pad - ln, y2 - pad - ln)):
+        vals.append(_mean_gray(warped[py : py + ln, px : px + ln]))
+    return float(np.median(vals))
+
+
 def dark_light_contrast(warped: np.ndarray) -> float:
     """Середня яскравість «світлих» мінус «темних» полів за нашою конвенцією.
 
     > 0  => поля з (r+c)%2==0 темніші за решту, тобто a1 темне (поворот правильний, з точністю до 180).
+    Вимірюємо біля КУТІВ клітинок, бо в центрі темних клітинок стоять шашки (білі «світлять» темне поле).
     """
     dark, light = [], []
     for r in range(8):
         for c in range(8):
-            # центральна частина клітинки: щоб не впливали шашки по краях і лінії сітки
-            patch = cell_image(warped, r, c, margin=0.30)
-            (dark if is_dark(r, c) else light).append(_mean_gray(patch))
+            (dark if is_dark(r, c) else light).append(_corner_luma(warped, r, c))
     return float(np.mean(light) - np.mean(dark))
 
 
@@ -50,11 +61,51 @@ def estimate_rotation_by_colors(frame: np.ndarray, corners, size: int = 800) -> 
     return best_k
 
 
-def resolve_180_by_pieces(warped: np.ndarray) -> bool:
-    """TODO(A7): True, якщо вигляд треба повернути на 180 градусів.
+def _center_luma(warped: np.ndarray, r: int, c: int) -> float:
+    size = warped.shape[0]
+    x1, y1, x2, y2 = cell_bounds(r, c, size)
+    cs = x2 - x1
+    m = int(0.30 * cs)
+    return _mean_gray(warped[y1 + m : y2 - m, x1 + m : x2 - m])
 
-    Ідея: на ПОЧАТКУ партії білі шашки займають ряди 1-3 (низ вигляду). Порівняти середню
-    яскравість «фігур» у нижніх трьох рядах і верхніх трьох. Альтернатива: підписи A-H/1-8
-    на дошці або явний параметр board.rotate_180 у конфігу.
+
+def white_black_row_bias(warped: np.ndarray, min_diff: float = 35.0) -> tuple[float, int]:
+    """Чи білі фігури «нижче» за чорні на вигляді зверху (r=0 -- низ).
+
+    Фігура на темній клітинці: центр яскравіший за кут клітинки -> біла; темніший -> чорна.
+    Повертає (mean_r_black - mean_r_white, кількість фігур). Додатне значення => орієнтація правильна
+    (білі ближче до ряду 1). Від'ємне => вигляд треба повернути на 180 градусів.
     """
-    raise NotImplementedError("Використовуйте config.board.rotate_180, поки не реалізовано")
+    rw, rb = [], []
+    for r in range(8):
+        for c in range(8):
+            if not is_dark(r, c):
+                continue
+            d = _center_luma(warped, r, c) - _corner_luma(warped, r, c)
+            if d > min_diff:
+                rw.append(r)
+            elif d < -min_diff:
+                rb.append(r)
+    if not rw or not rb:
+        return 0.0, len(rw) + len(rb)
+    return float(np.mean(rb) - np.mean(rw)), len(rw) + len(rb)
+
+
+def resolve_180_by_pieces(warped_views) -> tuple[bool, float]:
+    """Рішення про поворот на 180 градусів за одним або кількома виглядами (голосування, ваги = к-сть фігур).
+
+    Повертає (flip, strength): flip=True -- повернути на 180; strength -- модуль середнього зміщення в рядах
+    (близько 0 => розв'язати не вдалося, тоді покладайтесь на config board.rotate_180).
+    Припущення: білі грають «знизу» (ряд 1); це правильно і на початку партії, і в середньому по ходу партії.
+    """
+    if isinstance(warped_views, np.ndarray):
+        warped_views = [warped_views]
+    num = den = 0.0
+    for w in warped_views:
+        bias, n = white_black_row_bias(w)
+        num += bias * n
+        den += n
+    if den == 0:
+        return False, 0.0
+    mean_bias = num / den
+    return mean_bias < 0, abs(mean_bias)

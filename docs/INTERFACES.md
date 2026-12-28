@@ -19,7 +19,7 @@
 | З → До | Тип | Що гарантує відправник |
 |---|---|---|
 | video → A | `Frame(index, timestamp_s, image)` | BGR, `timestamp_s = index / fps` |
-| A → B | `BoardView` | `warped` вирівняний (a1 темне, внизу ліворуч); `homography` кадр→warped; **`original`** -- кадр, до якого застосовна `homography`; `color_ref` -- виміряні кольори/пороги відео (може бути `None`); `confidence`, `sharpness` |
+| A → B | `BoardView` | `warped` вирівняний (a1 темне, внизу ліворуч); `homography` кадр→warped; **`original`** -- кадр, до якого застосовна `homography`; `color_ref` -- виміряні кольори/пороги відео (може бути `None`); `confidence` (=min(кути, quality)), `sharpness`, `quality` 0..1, `occlusion` (частка світлих клітинок із чужим об'єктом), `motion` |
 | B → C | `BoardState` | `grid` 8×8 у наведених символах; `confidence` 0..1; `timestamp_s` з кадру |
 | C → D | `Game(moves: list[Move])` | кожен `Move` має `path`, `captured`, `promoted`, `timestamp_s`; `warnings` -- що довелося виправляти |
 

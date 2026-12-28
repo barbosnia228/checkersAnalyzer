@@ -16,7 +16,8 @@ video ──A──▶ BoardView ──B──▶ BoardState ──C──▶ Ga
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt && pip install -e .
 pytest -q                                               # усе має бути зелене
-python -m warcaby.cli localize data/raw_videos/game01.mp4 --corners data/annotations/game01_corners.json
+python -m warcaby.cli corners data/raw_videos/game01.mp4 --start 10     # сам знаходить дошку, зберігає JSON і картинку-перевірку
+python -m warcaby.cli localize data/raw_videos/game01.mp4 --start 10    # вирівняні кадри у outputs/localize/
 ```
 
 ## Хто за що відповідає
@@ -64,7 +65,7 @@ tests/              synthetic.py (генератор дошки) · test_*.py
 
 ## Етапи працюючого стану
 
-- ✅ Каркас, контракти, генератор синтетичних даних, тести (19 зелених)
-- ✅ A: гомографія, сегментація, орієнтація по кольорах, кольорове калібрування, ручний вибір кутів, CLI `localize`
-- ⬜ A: авто-пошук кутів для дошки з фігурами, трекінг кутів, 180°, оцінка точності
+- ✅ Каркас, контракти, генератор синтетичних даних, тести (30 зелених)
+- ✅ A: **автоматичний пошук доски без кліків** (`grid_detect.py`, перевірено на 3 реальних кадрах), гомографія, сегментація, повна авто-орієнтація (колір клітинок + положення фігур), кольорове калібрування, CLI `corners` і `localize`
+- ⬜ A: оцінка точності на всіх відео (A9), трекінг кутів для рухомої камери, інтеграція
 - ⬜ B, C, D: заглушки з docstring-ами (`NotImplementedError`), що пояснюють, що робити

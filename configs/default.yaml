@@ -2,13 +2,20 @@
 
 video:
   frame_step: 5            # брати кожен N-й кадр (A)
+  start_s: 0.0             # з якої секунди (пропустити заставку); краще, щоб на цих кадрах була видна дошка
+  end_s: null
+  corner_probe_frames: 12  # по скількох перших кадрах голосувати за кути
 
 board:                     # модуль A
   warped_size: 800         # сторона вигляду зверху, px (ділиться на 8)
-  corners_mode: manual     # manual | auto
+  corners_mode: auto       # auto (за замовчуванням) | manual
+  fallback_manual: true    # якщо авто не вдалося -- відкрити вікно для кліків
   corners_file: null       # JSON з 4 кутами для manual (інакше picker)
-  rotate_180: false        # true, якщо білі зверху на кадрі (див. docs/TASKS_A.md, A7)
+  rotate_180: auto         # auto (за положенням білих/чорних фігур) | true | false (примусово)
   color_calibration: true  # калібрування кольору/світла за першим кадром (початкова позиція); див. REPORT_OUTLINE
+  tracking: false          # true -- рухома камера (оптичний потік + періодичний повторний автопошук кутів)
+  redetect_every: 60       # як часто (кадрів) виправляти дрейф трекінгу автопошуком
+  frame_quality: true      # оцінка придатності кадру (різкість, рука над дошкою) -> BoardView.quality/confidence
   calibration_file: null   # camera.npz лише для ВЛАСНОЇ камери (внутрішнє калібрування); для чужих відео -- null
 
 detection:                 # модуль B
