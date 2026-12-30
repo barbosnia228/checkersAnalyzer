@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from pathlib import Path
 
 import cv2
@@ -53,10 +54,12 @@ def print_localize_summary(views) -> None:
           f"| zasłonięć (occlusion>0.1): {(occ > 0.1).sum()}")
     print(f"ostrość mediana {np.median([v.sharpness for v in views]):.0f}")
     print("kalibracja kolorów:", "OK" if v0.color_ref else "brak (pierwsza klatka to nie pozycja startowa)")
-    print("sprawdź wzrokiem: grid_overlay.png (siatka na oryginale) i contact_sheet.png (biali na dole, a1 ciemne po lewej)")
+    print("sprawdź wzrokiem: grid_overlay.png (siatka na oryginale), contact_sheet.png (biali na dole, a1 ciemne po lewej); quality.csv -- jakość klatka po klatce")
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):          # Windows (cp1251): польські літери в виводі
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(prog="warcaby")
     ap.add_argument("--config", default="configs/default.yaml")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -138,6 +141,10 @@ def main() -> None:
         save_debug_contact_sheet(views[:: max(1, len(views) // 12)], str(out / "contact_sheet.png"))
         if views:
             cv2.imwrite(str(out / "grid_overlay.png"), draw_grid_overlay(views[0]))
+            with open(out / "quality.csv", "w", encoding="utf-8") as f:        # по кадрах: зіставити з відео й підібрати пороги (A8)
+                f.write("frame,time_s,quality,occlusion,motion,sharpness,confidence\n")
+                for v in views:
+                    f.write(f"{v.frame_index},{v.timestamp_s:.2f},{v.quality:.3f},{v.occlusion:.3f},{v.motion:.2f},{v.sharpness:.1f},{v.confidence:.3f}\n")
         print(f"Zapisano {len(views)} klatek w {out}")
         print_localize_summary(views)
     elif args.cmd == "run":

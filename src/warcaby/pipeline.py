@@ -25,7 +25,7 @@ log = logging.getLogger("warcaby")
 
 
 def load_config(path: str = "configs/default.yaml") -> dict:
-    return yaml.safe_load(Path(path).read_text())
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
 def find_corners(buffer: list[Frame], cfg: dict, corners_file: str | None):
@@ -58,12 +58,17 @@ def build_localizer(first_frame: Frame, corners, cfg: dict, probe_frames: list |
     calib = bcfg.get("calibration_file")
     if calib and Path(calib).exists():
         K, dist = load_calibration(calib)
+    fen = (cfg.get("game") or {}).get("start_fen")
+    start = None
+    if fen and str(fen).lower() != "standard":
+        from .game.pdn import parse_fen
+        start = parse_fen(fen)[0]
     return BoardLocalizer(corners, first_frame.image, size=bcfg["warped_size"], rotate_180=r180,
                           probe_frames=probe_frames, K=K, dist=dist,
                           color_calibration=bcfg.get("color_calibration", True),
                           track=bool(bcfg.get("tracking", False)),
                           redetect_every=int(bcfg.get("redetect_every", 60)),
-                          frame_quality=bool(bcfg.get("frame_quality", True)))
+                          frame_quality=bool(bcfg.get("frame_quality", True)), start_grid=start)
 
 
 def localize_video(video: str, cfg: dict, corners_file: str | None = None):
@@ -101,7 +106,7 @@ def run_pipeline(video: str, cfg: dict, out_dir: str = "outputs", corners_file: 
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "game.pdn").write_text(game_to_pdn(game))
+    (out / "game.pdn").write_text(game_to_pdn(game), encoding="utf-8")
 
     errors = classify_errors(game, cfg["analysis"]["engine_depth"], cfg["analysis"]["opening_moves"])
     styles = {s: classify_level(extract_features(game, s, errors)) for s in ("white", "black")}

@@ -24,6 +24,7 @@ detection:                 # модуль B
   conf_threshold: 0.4
 
 game:                      # модуль C
+  start_fen: null          # null/standard = стандартна позиція; інакше FEN з PDN-заголовка, напр. "W:Wa1,a3,...:Bb4,b6,..." (нестандартний старт!)
   stable_frames: 3         # скільки кадрів поспіль стан має бути однаковим
   min_confidence: 0.5
 

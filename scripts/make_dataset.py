@@ -16,6 +16,8 @@ from warcaby import dataset as ds  # noqa: E402
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):          # Windows (cp1251): польські літери в виводі
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--frames", default="data/frames")
     ap.add_argument("--ann", default="data/annotations")

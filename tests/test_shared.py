@@ -67,9 +67,9 @@ def test_validate_label_file(tmp_path):
     from warcaby.dataset import game_of, validate_label_file
 
     ok = tmp_path / "a.txt"
-    ok.write_text("0 0.5 0.5 0.1 0.2\n3 0.1 0.1 0.05 0.05\n")
+    ok.write_text("0 0.5 0.5 0.1 0.2\n3 0.1 0.1 0.05 0.05\n", encoding="utf-8")
     bad = tmp_path / "b.txt"
-    bad.write_text("7 0.5 0.5 0.1 0.2\n0 1.5 0.5 0.1 0.2\n0 0.5\n")
+    bad.write_text("7 0.5 0.5 0.1 0.2\n0 1.5 0.5 0.1 0.2\n0 0.5\n", encoding="utf-8")
     assert validate_label_file(ok) == [] and len(validate_label_file(bad)) == 3
     assert game_of("my_game_01_000120.jpg") == "my_game_01"
 
@@ -85,9 +85,54 @@ def test_build_yolo_dataset(tmp_path):
         (an / g).mkdir(parents=True)
         for k in range(2):
             cv2.imwrite(str(fr / g / f"{g}_{k:06d}.jpg"), np.zeros((20, 20, 3), np.uint8))
-            (an / g / f"{g}_{k:06d}.txt").write_text("1 0.5 0.5 0.2 0.2\n")
+            (an / g / f"{g}_{k:06d}.txt").write_text("1 0.5 0.5 0.2 0.2\n", encoding="utf-8")
     split = {"train": ["g1"], "val": ["g2"], "test": ["g3"]}
     st = build_yolo_dataset(split, str(fr), str(an), str(tmp_path / "yolo"))
     assert st["train"]["frames"] == 2 and st["test"]["instances"][1] == 2
     assert (tmp_path / "yolo" / "dataset.yaml").exists()
     assert len(list((tmp_path / "yolo" / "val" / "labels").glob("*.txt"))) == 2
+
+
+# ------------------------------------------------------------------ нестандартний старт: FEN у PDN
+def test_parse_real_pdn_with_fen_and_multicapture():
+    from pathlib import Path
+    from warcaby.game.pdn import parse_pdn
+    from warcaby.types import start_grid
+
+    d = parse_pdn((Path(__file__).parent / "fixtures" / "game01_ref.pdn").read_text(encoding="utf-8"))
+    assert d["headers"]["GameType"] == "25" and d["side_to_move"] == "white"
+    g = d["start"]
+    assert g != start_grid()
+    assert g[4][4] == "w"                                              # e5 зайнята білою
+    assert g[1][7] == "." and g[3][1] == "b" and g[6][0] == "."       # h2 порожнє, b4 чорна, a7 порожнє
+    assert sum(r.count("w") for r in g) == 12 and sum(r.count("b") for r in g) == 12
+    m = d["moves"]
+    assert m[0] == ["a3", "c5", "a7"] and m[1] == ["d6", "f4", "h2"]   # подвійні взяття
+    assert len(m) == 50 and m[-1] == ["e7", "d6"]
+
+
+def test_fen_roundtrip_and_errors():
+    import pytest
+    from warcaby.game.pdn import grid_to_fen, parse_fen
+    from warcaby.types import start_grid
+
+    g, side = parse_fen(grid_to_fen(start_grid()))
+    assert g == start_grid() and side == "white"
+    g, _ = parse_fen("W:WKa1,b2:Bc7")
+    assert g[0][0] == "W" and g[1][1] == "w" and g[6][2] == "b"
+    with pytest.raises(ValueError):
+        parse_fen("W:Wb1:Bc7")          # b1 -- світле поле
+    with pytest.raises(ValueError):
+        parse_fen("garbage")
+
+
+def test_game_to_pdn_writes_fen_for_nonstandard_start():
+    from warcaby.game.pdn import game_to_pdn, parse_pdn
+    from warcaby.types import Game, start_grid
+
+    g = start_grid()
+    g[1][7] = "."
+    g[4][4] = "w"
+    text = game_to_pdn(Game(moves=[], start=g))
+    assert 'SetUp "1"' in text and "FEN" in text and parse_pdn(text)["start"] == g
+    assert "FEN" not in game_to_pdn(Game(moves=[]))

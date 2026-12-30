@@ -43,6 +43,32 @@ def saddle_candidates(gray: np.ndarray, sigma: float | None = None, max_pts: int
     return pts, resp
 
 
+def checker_candidates(gray: np.ndarray, s: int = 7, max_pts: int = 600, thr_frac: float = 0.25):
+    """Кандидати-перехрестя через «шахівницевий» фільтр: ядро 2s x 2s зі знаками (+ - / - +).
+    Відгук |I * K| великий лише в X-перехресті чотирьох клітинок і ~0 на прямих краях (рамка, шов, стіл),
+    на відміну від -det(Hessian), який на дошці з НИЗЬКИМ контрастом клітинок тонув у сильних краях.
+    s -- чверть-розмір ядра (px); має бути не більшим за клітинку: беремо кілька масштабів."""
+    g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), max(1.0, s / 5))
+    k = np.ones((2 * s, 2 * s), np.float32)
+    k[:s, s:] = -1
+    k[s:, :s] = -1
+    k /= (2 * s) ** 2
+    resp = np.abs(cv2.filter2D(g, cv2.CV_32F, k))
+    nms = max(5, s)
+    dil = cv2.dilate(resp, np.ones((nms, nms), np.uint8))
+    pos = resp[resp > 0]
+    if len(pos) == 0:
+        return np.zeros((0, 2), np.float32), resp
+    thr = thr_frac * np.percentile(pos, 99.5)
+    ys, xs = np.nonzero((resp == dil) & (resp > thr))
+    order = np.argsort(-resp[ys, xs])[:max_pts]
+    pts = np.stack([xs[order], ys[order]], axis=1).astype(np.float32)
+    if len(pts):
+        g8 = gray.astype(np.uint8) if gray.dtype != np.uint8 else gray
+        cv2.cornerSubPix(g8, pts.reshape(-1, 1, 2), (3, 3), (-1, -1), (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01))
+    return pts, resp
+
+
 def _project(H, pts):
     return cv2.perspectiveTransform(pts.reshape(-1, 1, 2).astype(np.float32), H).reshape(-1, 2)
 
@@ -267,10 +293,51 @@ def _quad_is_sane(c: np.ndarray, w: int, h: int) -> bool:
     return bool(sides.max() / max(sides.min(), 1e-6) < 6.0)
 
 
-def detect_board_corners(frame: np.ndarray, min_inliers: int = 14, seed: int = 0):
-    """Знайти 4 зовнішні кути сітки 8x8. Повертає (corners | None, confidence, debug)."""
+# Методи пошуку кандидатів: ("checker", s) -- шахівницевий фільтр, ("saddle", sigma) -- -det(Hessian).
+# Порядок = від найнадійнішого на реальних відео; спиняємось, щойно два методи узгодились.
+METHODS = (("checker", 11), ("checker", 4), ("checker", 8), ("checker", 6), ("saddle", 4.5), ("saddle", 6.5), ("saddle", None))
+
+
+def _agree(a, b, tol_frac: float = 0.03) -> bool:
+    diag = float(np.linalg.norm(a[0] - a[2]))
+    return float(np.linalg.norm(a - b, axis=1).max()) <= tol_frac * diag
+
+
+def detect_board_corners(frame: np.ndarray, min_inliers: int = 14, seed: int = 0, methods=METHODS):
+    """Знайти 4 зовнішні кути сітки 8x8. Повертає (corners | None, confidence, debug).
+
+    Кілька незалежних методів/масштабів + консенсус. Кожен метод дає свої кандидати-перехрестя й свою решітку;
+    обирається група результатів, що збігаються (макс. розбіжність кутів <= 3 % діагоналі), в групі -- найвпевненіший.
+    Результат, якого ніхто не підтвердив, отримує впевненість x0.7 (зазвичай відсівається порогом).
+    Поки не знайдено двох узгоджених впевнених (>= 0.8) результатів -- пробуємо наступний метод.
+    """
+    results = []
+    dbg = {}
+    for kind, param in methods:
+        c, conf, dbg = _detect_once(frame, min_inliers, seed, param, kind)
+        if c is not None:
+            dbg["method"] = (kind, param)
+            results.append((order_corners(c), conf, dbg))
+            sure = [r for r in results if r[1] >= 0.8]
+            if any(sum(_agree(a[0], b[0]) for b in sure) >= 2 for a in sure):
+                break
+    if not results:
+        return None, 0.0, dbg
+    groups = [[r for r in results if _agree(r0[0], r[0])] for r0 in results]
+    g = max(groups, key=lambda grp: (len(grp), max(r[1] for r in grp)))
+    c, conf, dbg = max(g, key=lambda r: r[1])
+    dbg["n_agree"] = len(g)
+    if len(g) == 1 and len(methods) > 1:
+        conf *= 0.7
+    return c, float(conf), dbg
+
+
+def _detect_once(frame: np.ndarray, min_inliers: int, seed: int, param, kind: str = "saddle"):
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-    pts, _ = saddle_candidates(gray)
+    if kind == "checker":
+        pts, _ = checker_candidates(gray, s=int(param))
+    else:
+        pts, _ = saddle_candidates(gray, sigma=param)
     dbg = {"candidates": pts}
     gray_blur = cv2.GaussianBlur(gray, (0, 0), 1.5).astype(np.float32)
     res = _fit_lattice(pts, seed=seed, gray_blur=gray_blur)

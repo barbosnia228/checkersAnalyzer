@@ -299,3 +299,55 @@ def test_orientation_warning_when_ambiguous(caplog):
     with caplog.at_level(logging.WARNING, logger="warcaby"):
         loc = BoardLocalizer(corners, frame, rotate_180=None)
     assert loc.orientation_uncertain and "niepewna" in caplog.text
+
+
+def test_eval_corners_script_logic(tmp_path):
+    """A9: оцінка на синтетичних кадрах із відомими кутами дає ~0 похибки."""
+    import cv2
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("eval_corners", Path(__file__).resolve().parent.parent / "scripts" / "eval_corners.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    frame, corners = simulate_camera(render_board(start_grid(), 100))
+    (tmp_path / "g1").mkdir()
+    cv2.imwrite(str(tmp_path / "g1" / "g1_000001.jpg"), frame)
+    rows = mod.evaluate({"g1/g1_000001.jpg": corners.tolist()}, tmp_path)
+    assert rows[0]["found"] and rows[0]["max_cell"] < 0.25
+    assert "100.0%" in mod.summarize(rows)
+
+
+def test_color_calibration_with_nonstandard_start():
+    """Нестандартний старт (як у game01: біла на e5, чорна на b4): калібрування за grid працює."""
+    from warcaby.board_localization.color_calibration import calibrate_colors
+
+    g = start_grid()
+    g[1][7], g[4][4] = ".", "w"
+    g[6][0], g[3][1] = ".", "b"
+    ref = calibrate_colors(render_board(g, 100), grid=g)
+    assert ref is not None and ref["thr_white_black"] > 0
+    ref_std = calibrate_colors(render_board(start_grid(), 100))
+    assert abs(ref["thr_white_black"] - ref_std["thr_white_black"]) < 15
+
+
+def test_auto_corners_small_board_in_large_frame_with_compression():
+    """Регресія з реальних відео: дрібна дошка (клітинка ~20-35 px) + JPEG. Раніше -- впевнено-невірні кути."""
+    import cv2
+    from warcaby.board_localization.corners import detect_corners_contours
+
+    src = np.float32([[0, 0], [800, 0], [800, 800], [0, 800]])
+    true = np.float32([[470, 462], [790, 465], [828, 648], [405, 630]])
+    for seed in (0, 2, 8, 16):                          # на цих seed стара версія помилялась на 2-6 клітинок
+        r = np.random.default_rng(seed)
+        g = start_grid()
+        H = cv2.getPerspectiveTransform(src, true + r.normal(0, 3, (4, 2)).astype(np.float32))
+        f = cv2.warpPerspective(render_board(g, 100), H, (1280, 720), borderValue=(235, 235, 235))
+        f = cv2.GaussianBlur(f, (0, 0), 1.2)
+        f = np.clip(f.astype(np.float32) + r.normal(0, 4, f.shape), 0, 255).astype(np.uint8)
+        f = cv2.imdecode(cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 35])[1], 1)
+        c, conf = detect_corners_contours(f)
+        gt = order_corners(cv2.perspectiveTransform(src.reshape(-1, 1, 2), H).reshape(4, 2))
+        assert c is not None and conf >= 0.6
+        cell = np.mean([np.linalg.norm(gt[i] - gt[(i + 1) % 4]) for i in range(4)]) / 8
+        assert np.linalg.norm(order_corners(c) - gt, axis=1).max() / cell < 0.25

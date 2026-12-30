@@ -35,24 +35,39 @@ def _luma(bgr) -> float:
     return 0.114 * b + 0.587 * g + 0.299 * r
 
 
-def calibrate_colors(warped: np.ndarray, margin: float = 0.30) -> dict | None:
+def calibrate_colors(warped: np.ndarray, margin: float = 0.30, grid=None) -> dict | None:
     """Виміряти еталонні кольори з початкової позиції.
 
     Повертає dict:
       dark_square, light_square, white_piece, black_piece -- медіанні BGR
       thr_piece_vs_square_* та thr_white_black -- пороги яскравості (середини між класами)
     або None, якщо кадр не схожий на початкову позицію (недостатній контраст між класами).
+    grid -- очікувана розстановка (8x8), якщо партія стартує НЕ зі стандартної позиції (FEN у PDN).
+    Без grid береться стандартна: білі на рядах 1-3, чорні на 6-8.
     """
     dark_sq, light_sq, white_p, black_p = [], [], [], []
     for r in range(8):
         for c in range(8):
             patch = cell_image(warped, r, c, margin=margin)
-            if r in (3, 4):                       # порожні ряди початкової позиції
+            piece = grid[r][c] if grid is not None else None
+            if grid is not None:
+                if not is_dark(r, c):
+                    if r in (3, 4):
+                        light_sq.append(patch)
+                elif piece in ("w", "W"):
+                    white_p.append(patch)
+                elif piece in ("b", "B"):
+                    black_p.append(patch)
+                elif r in (3, 4):                 # порожнє темне поле в середніх рядах
+                    dark_sq.append(patch)
+            elif r in (3, 4):                     # порожні ряди стандартної позиції
                 (dark_sq if is_dark(r, c) else light_sq).append(patch)
             elif is_dark(r, c) and r <= 2:
                 white_p.append(patch)
             elif is_dark(r, c) and r >= 5:
                 black_p.append(patch)
+    if not (dark_sq and light_sq and white_p and black_p):
+        return None
     ref = {
         "dark_square": _median_color(dark_sq),
         "light_square": _median_color(light_sq),

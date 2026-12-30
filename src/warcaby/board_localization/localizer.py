@@ -36,6 +36,7 @@ class BoardLocalizer:
         track: bool = False,
         redetect_every: int = 60,
         frame_quality: bool = True,
+        start_grid: list | None = None,
     ):
         self.size = size
         self.K, self.dist = K, dist
@@ -58,7 +59,7 @@ class BoardLocalizer:
         self.H = compute_homography(self.corners, size, rotation=self.rotation)
         # Кольорове калібрування за першим кадром (початкова позиція). None, якщо кадр на неї не схожий.
         self.color_ref = (
-            calibrate_colors(warp_board(ref, self.H, size)) if color_calibration else None
+            calibrate_colors(warp_board(ref, self.H, size), grid=start_grid) if color_calibration else None
         )
         self.tracker = CornerTracker(ref, self.corners, redetect_every=redetect_every) if track else None
         self.quality = FrameQuality(warp_board(ref, self.H, size), size) if frame_quality else None

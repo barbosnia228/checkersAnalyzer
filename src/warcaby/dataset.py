@@ -61,11 +61,11 @@ def check_no_leak(split: dict[str, list[str]]) -> None:
 
 def save_split(split: dict, path: str = "data/splits.json") -> None:
     check_no_leak(split)
-    Path(path).write_text(json.dumps(split, indent=2, ensure_ascii=False))
+    Path(path).write_text(json.dumps(split, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def load_split(path: str = "data/splits.json") -> dict[str, list[str]]:
-    split = json.loads(Path(path).read_text())
+    split = json.loads(Path(path).read_text(encoding="utf-8"))
     check_no_leak(split)
     return split
 
@@ -73,7 +73,7 @@ def load_split(path: str = "data/splits.json") -> dict[str, list[str]]:
 def validate_label_file(path: str | Path, n_classes: int = len(CLASSES)) -> list[str]:
     """Повертає список проблем у файлі розмітки YOLO (порожній список = OK)."""
     problems = []
-    for i, line in enumerate(Path(path).read_text().splitlines(), 1):
+    for i, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         parts = line.split()
@@ -124,13 +124,14 @@ def build_yolo_dataset(split: dict[str, list[str]], frames_dir: str = "data/fram
                 shutil.copy2(img, out / s / "images" / img.name)
                 shutil.copy2(lab, out / s / "labels" / lab.name)
                 stats[s]["frames"] += 1
-                for ln in lab.read_text().splitlines():
+                for ln in lab.read_text(encoding="utf-8").splitlines():
                     if ln.strip():
                         stats[s]["instances"][int(ln.split()[0])] += 1
     if problems:
         raise ValueError("Błędy w etykietach:\n" + "\n".join(problems[:20]))
     names = "\n".join(f"  {i}: {n}" for i, n in enumerate(CLASSES))
     (out / "dataset.yaml").write_text(
-        f"path: {out.resolve()}\ntrain: train/images\nval: val/images\ntest: test/images\nnames:\n{names}\n"
+        f"path: {out.resolve()}\ntrain: train/images\nval: val/images\ntest: test/images\nnames:\n{names}\n",
+        encoding="utf-8",
     )
     return stats

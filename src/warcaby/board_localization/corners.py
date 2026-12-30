@@ -22,13 +22,13 @@ from .homography import order_corners
 
 # --- 1. Ручний вибір --------------------------------------------------------------------
 def load_corners(path: str) -> np.ndarray:
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     return order_corners(data["corners"])
 
 
 def save_corners(path: str, corners) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps({"corners": np.asarray(corners).tolist()}, indent=2))
+    Path(path).write_text(json.dumps({"corners": np.asarray(corners).tolist()}, indent=2), encoding="utf-8")
 
 
 def pick_corners_manually(frame: np.ndarray, window: str = "Wybierz 4 rogi pola gry") -> np.ndarray:
